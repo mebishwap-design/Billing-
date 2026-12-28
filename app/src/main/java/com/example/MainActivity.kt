@@ -20,10 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PointOfSale
@@ -55,7 +57,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,6 +90,7 @@ import com.example.ui.screens.CatalogScreen
 import com.example.ui.screens.GoogleAuthScreen
 import com.example.ui.screens.InvoicesScreen
 import com.example.ui.screens.LoginScreen
+import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StaffScreen
 import com.example.ui.screens.SuperAdminScreen
@@ -332,7 +337,15 @@ private fun LedgerPosApp(
                                             Icon(icon, contentDescription = label)
                                         }
                                     },
-                                    label = { Text(label, maxLines = 1) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 10.sp
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.primary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -424,9 +437,11 @@ private fun LedgerPosApp(
                             onToggleUnit = viewModel::toggleLineUnit,
                             onUpdateLineDiscount = viewModel::updateLineDiscount,
                             onUpdateBillDiscount = viewModel::updateBillDiscount,
+                            onUpdateBillDiscountReason = viewModel::updateBillDiscountReason,
                             onDoctorPatientChange = viewModel::updateDoctorPatientRef,
                             onClearCart = viewModel::clearCart,
                             onSendKot = { viewModel.sendKot(appContext) },
+                            onVoidKot = viewModel::voidActiveKot,
                             onGenerateBill = viewModel::openPaymentModal,
                             onSetMobileCartVisible = viewModel::setMobileCartVisible
                         )
@@ -437,6 +452,15 @@ private fun LedgerPosApp(
                             onOpenReceipt = viewModel::openReceiptPreview,
                             onVoidInvoice = viewModel::voidInvoice,
                             onDeleteInvoice = viewModel::deleteInvoice
+                        )
+
+                        PosTab.REPORTS -> ReportsScreen(
+                            state = state,
+                            onOpenInvoice = viewModel::openReceiptPreview,
+                            onAddCashEntry = viewModel::addCashDrawerEntry,
+                            onAddSupplierDue = viewModel::addSupplierDue,
+                            onRecordSupplierPayment = viewModel::recordSupplierPayment,
+                            onNotify = viewModel::showToast
                         )
 
                         PosTab.INVENTORY -> CatalogScreen(
@@ -565,7 +589,8 @@ private fun LedgerPosApp(
 
 private fun navMeta(tab: PosTab, mode: IndustryMode, selected: Boolean): Pair<ImageVector, String> = when (tab) {
     PosTab.BILLING -> (if (selected) Icons.Rounded.PointOfSale else Icons.Outlined.PointOfSale) to "POS"
-    PosTab.INVOICES -> (if (selected) Icons.AutoMirrored.Rounded.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong) to "Invoices"
+    PosTab.INVOICES -> (if (selected) Icons.AutoMirrored.Rounded.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong) to "Bills"
+    PosTab.REPORTS -> (if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics) to "Reports"
     PosTab.INVENTORY -> (if (selected) Icons.Rounded.Inventory2 else Icons.Outlined.Inventory2) to
         if (mode == IndustryMode.PHARMACY) "Meds" else "Menu"
     PosTab.STAFF -> (if (selected) Icons.Rounded.Group else Icons.Outlined.Group) to "Staff"

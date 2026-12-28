@@ -185,7 +185,8 @@ data class SerializedLineItem(
     val modifiers: List<String> = emptyList(),
     val batchNumber: String = "",
     val expiryDate: String = "",
-    val isScheduleH: Boolean = false
+    val isScheduleH: Boolean = false,
+    val category: String = ""
 )
 
 data class BillingSummary(
@@ -247,8 +248,68 @@ data class InvoiceRecord(
     val paymentSplits: List<PaymentSplit>,
     val syncStatus: SyncStatus,
     val isPrinted: Boolean = false,
-    val isVoided: Boolean = false
+    val isVoided: Boolean = false,
+    val cashierName: String = "",
+    val voidReason: String = "",
+    val voidedBy: String = "",
+    val voidedAtMs: Long = 0L,
+    val discountLabel: String = "",
+    val discountReason: String = "",
+    val discountApprovedBy: String = ""
 )
+
+enum class KotStatus(val label: String) {
+    SENT("Sent"),
+    VOIDED("Voided")
+}
+
+data class KotLogRecord(
+    val id: String,
+    val tenantId: String,
+    val kotNumber: Int,
+    val orderLabel: String,
+    val items: List<SerializedLineItem>,
+    val totalValue: Double,
+    val staffName: String,
+    val status: KotStatus = KotStatus.SENT,
+    val voidReason: String = "",
+    val voidedBy: String = "",
+    val voidedAtMs: Long = 0L,
+    val timestampMs: Long,
+    val linkedInvoiceNumber: String = ""
+)
+
+enum class CashEntryType(val label: String) {
+    OPENING_FLOAT("Opening Float"),
+    CASH_IN("Cash In"),
+    CASH_OUT("Cash Out")
+}
+
+data class CashDrawerEntry(
+    val id: String,
+    val tenantId: String,
+    val mode: IndustryMode,
+    val type: CashEntryType,
+    val amount: Double,
+    val note: String,
+    val staffName: String,
+    val timestampMs: Long
+)
+
+data class SupplierDueRecord(
+    val id: String,
+    val tenantId: String,
+    val supplierName: String,
+    val invoiceRef: String,
+    val totalAmount: Double,
+    val paidAmount: Double,
+    val dueDate: String,
+    val notes: String = "",
+    val timestampMs: Long
+) {
+    val balanceDue: Double get() = (totalAmount - paidAmount).coerceAtLeast(0.0)
+    val isSettled: Boolean get() = balanceDue <= 0.01
+}
 
 enum class PrinterRole(val label: String) {
     BILL("Bill / Receipt"),

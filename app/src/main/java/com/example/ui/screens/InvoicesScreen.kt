@@ -25,15 +25,19 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -80,16 +84,19 @@ private enum class InvoiceFilter(val label: String) {
     VOIDED("Voided")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InvoicesScreen(
     state: PosUiState,
     onSyncNow: () -> Unit,
     onOpenReceipt: (InvoiceRecord) -> Unit,
-    onVoidInvoice: (String) -> Unit,
+    onVoidInvoice: (String, String) -> Unit,
     onDeleteInvoice: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var activeFilter by remember { mutableStateOf(InvoiceFilter.ALL) }
+    var voidTargetInvoice by remember { mutableStateOf<InvoiceRecord?>(null) }
+    var voidReasonInput by remember { mutableStateOf("Customer cancelled") }
     val sourceInvoices = state.visibleInvoices
 
     val filtered by remember(sourceInvoices, activeFilter) {
@@ -231,13 +238,66 @@ fun InvoicesScreen(
                             invoice = invoice,
                             canVoid = state.canVoidBill,
                             onClick = { onOpenReceipt(invoice) },
-                            onVoid = { onVoidInvoice(invoice.invoiceNumber) },
+                            onVoid = {
+                                voidReasonInput = "Customer cancelled"
+                                voidTargetInvoice = invoice
+                            },
                             onDelete = { onDeleteInvoice(invoice.invoiceNumber) }
                         )
                     }
                 }
             }
         }
+    }
+
+    voidTargetInvoice?.let { target ->
+        AlertDialog(
+            onDismissRequest = { voidTargetInvoice = null },
+            containerColor = PureWhite,
+            title = { Text("Void Bill ${target.invoiceNumber}?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Amount ${BillingCalculator.formatInr(target.grandTotal, false)} will be logged under Void/Cancelled Bills in Reports.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Slate600
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("Customer cancelled", "Wrong item billed", "Duplicate bill").forEach { preset ->
+                            FilterChip(
+                                selected = voidReasonInput == preset,
+                                onClick = { voidReasonInput = preset },
+                                label = { Text(preset, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = voidReasonInput,
+                        onValueChange = { voidReasonInput = it },
+                        label = { Text("Void Reason") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onVoidInvoice(target.invoiceNumber, voidReasonInput)
+                        voidTargetInvoice = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RedDanger)
+                ) {
+                    Text("Confirm Void", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { voidTargetInvoice = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 

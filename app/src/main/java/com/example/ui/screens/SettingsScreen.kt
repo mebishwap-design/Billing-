@@ -88,9 +88,9 @@ fun SettingsScreen(
     onEditPrinter: (PrinterConfig) -> Unit,
     onTestPrinter: (PrinterConfig) -> Unit,
     onLogout: () -> Unit,
-    onGoogleSignOut: () -> Unit = {},
     onResetDemoData: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onGoogleSignOut: () -> Unit = {}
 ) {
     val isPharmacy = state.tenantType == IndustryMode.PHARMACY
     val initial = state.effectiveStoreProfile

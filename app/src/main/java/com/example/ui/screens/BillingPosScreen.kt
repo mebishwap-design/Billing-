@@ -120,9 +120,11 @@ fun BillingPosScreen(
     onToggleUnit: (String, UnitType) -> Unit,
     onUpdateLineDiscount: (String, Double, DiscountType) -> Unit,
     onUpdateBillDiscount: (Double, DiscountType) -> Unit,
+    onUpdateBillDiscountReason: (String) -> Unit,
     onDoctorPatientChange: (String) -> Unit,
     onClearCart: () -> Unit,
     onSendKot: () -> Unit,
+    onVoidKot: (String) -> Unit,
     onGenerateBill: () -> Unit,
     onSetMobileCartVisible: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -182,9 +184,11 @@ fun BillingPosScreen(
                     onToggleUnit = onToggleUnit,
                     onUpdateLineDiscount = onUpdateLineDiscount,
                     onUpdateBillDiscount = onUpdateBillDiscount,
+                    onUpdateBillDiscountReason = onUpdateBillDiscountReason,
                     onDoctorPatientChange = onDoctorPatientChange,
                     onClearCart = onClearCart,
                     onSendKot = onSendKot,
+                    onVoidKot = onVoidKot,
                     onGenerateBill = onGenerateBill,
                     modifier = Modifier
                         .weight(0.9f)
@@ -274,9 +278,11 @@ fun BillingPosScreen(
                         onToggleUnit = onToggleUnit,
                         onUpdateLineDiscount = onUpdateLineDiscount,
                         onUpdateBillDiscount = onUpdateBillDiscount,
+                        onUpdateBillDiscountReason = onUpdateBillDiscountReason,
                         onDoctorPatientChange = onDoctorPatientChange,
                         onClearCart = onClearCart,
                         onSendKot = onSendKot,
+                        onVoidKot = onVoidKot,
                         onGenerateBill = onGenerateBill,
                         modifier = Modifier
                             .fillMaxWidth()

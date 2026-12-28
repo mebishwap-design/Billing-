@@ -27,8 +27,10 @@ import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RoomService
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,9 +85,11 @@ fun CartPanel(
     onToggleUnit: (String, UnitType) -> Unit,
     onUpdateLineDiscount: (String, Double, DiscountType) -> Unit,
     onUpdateBillDiscount: (Double, DiscountType) -> Unit,
+    onUpdateBillDiscountReason: (String) -> Unit,
     onDoctorPatientChange: (String) -> Unit,
     onClearCart: () -> Unit,
     onSendKot: () -> Unit,
+    onVoidKot: (String) -> Unit,
     onGenerateBill: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -94,6 +98,55 @@ fun CartPanel(
             if (state.billDiscountValue == 0.0) ""
             else if (state.billDiscountValue % 1.0 == 0.0) state.billDiscountValue.toInt().toString()
             else state.billDiscountValue.toString()
+        )
+    }
+    var showVoidKotDialog by remember { mutableStateOf(false) }
+    var voidKotReason by remember { mutableStateOf("Guest changed order") }
+
+    if (showVoidKotDialog) {
+        AlertDialog(
+            onDismissRequest = { showVoidKotDialog = false },
+            containerColor = PureWhite,
+            title = { Text("Void Active KOT?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "This voids the kitchen order and logs it to the Audit & Loss Prevention report.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Slate600
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Wrong table", "Guest cancelled").forEach { preset ->
+                            FilterChip(
+                                selected = voidKotReason == preset,
+                                onClick = { voidKotReason = preset },
+                                label = { Text(preset, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = voidKotReason,
+                        onValueChange = { voidKotReason = it },
+                        label = { Text("Void Reason") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onVoidKot(voidKotReason)
+                        showVoidKotDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RedDanger)
+                ) {
+                    Text("Void KOT", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVoidKotDialog = false }) { Text("Cancel") }
+            }
         )
     }
 
@@ -137,18 +190,29 @@ fun CartPanel(
                 }
 
                 if (state.cart.isNotEmpty()) {
-                    TextButton(
-                        onClick = onClearCart,
-                        modifier = Modifier.testTag("clear_cart_button"),
-                        colors = ButtonDefaults.textButtonColors(contentColor = RedDanger)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Clear cart",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Clear", fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (state.canSendKot && state.orderType == OrderType.DINE_IN && (state.selectedTable?.kotCount ?: 0) > 0) {
+                            TextButton(
+                                onClick = { showVoidKotDialog = true },
+                                modifier = Modifier.testTag("void_kot_button"),
+                                colors = ButtonDefaults.textButtonColors(contentColor = RedDanger)
+                            ) {
+                                Text("Void KOT", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                        TextButton(
+                            onClick = onClearCart,
+                            modifier = Modifier.testTag("clear_cart_button"),
+                            colors = ButtonDefaults.textButtonColors(contentColor = RedDanger)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Clear cart",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Clear", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -354,6 +418,23 @@ fun CartPanel(
                                     )
                                 }
                             }
+                        }
+                        if (state.billingSummary.itemDiscounts + state.billingSummary.billDiscountAmount > 0.0) {
+                            OutlinedTextField(
+                                value = state.billDiscountReason,
+                                onValueChange = onUpdateBillDiscountReason,
+                                placeholder = { Text("Discount reason (e.g. Loyalty / Promo)", fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("discount_reason_input"),
+                                textStyle = MaterialTheme.typography.bodySmall,
+                                shape = RoundedCornerShape(8.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = PureWhite,
+                                    unfocusedContainerColor = PureWhite,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = Slate200
+                                )
+                            )
                         }
                     }
                 }

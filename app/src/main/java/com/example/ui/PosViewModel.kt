@@ -6,11 +6,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.BulkImportMode
 import com.example.data.CartLineItem
+import com.example.data.CashDrawerEntry
+import com.example.data.CashEntryType
 import com.example.data.CatalogItem
 import com.example.data.CloudSyncRepository
 import com.example.data.DiscountType
 import com.example.data.IndustryMode
 import com.example.data.InvoiceRecord
+import com.example.data.KotLogRecord
+import com.example.data.KotStatus
 import com.example.data.KotTicket
 import com.example.data.OnboardingDishDraft
 import com.example.data.OnboardingMedicineDraft
@@ -27,6 +31,7 @@ import com.example.data.SeedData
 import com.example.data.SettingsEntity
 import com.example.data.StaffMember
 import com.example.data.StoreProfile
+import com.example.data.SupplierDueRecord
 import com.example.data.SyncStatus
 import com.example.data.TableStatus
 import com.example.data.TenantConfig
@@ -111,6 +116,24 @@ class PosViewModel(
         viewModelScope.launch {
             repository.printers.collect { list ->
                 _uiState.update { it.copy(printers = list) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.kotLogs.collect { list ->
+                _uiState.update { it.copy(kotLogs = list) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.cashDrawerEntries.collect { list ->
+                _uiState.update { it.copy(cashDrawerEntries = list) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.supplierDues.collect { list ->
+                _uiState.update { it.copy(supplierDues = list) }
             }
         }
 
@@ -260,6 +283,7 @@ class PosViewModel(
                 selectedCategory = "All",
                 cart = emptyList(),
                 billDiscountValue = 0.0,
+                billDiscountReason = "",
                 doctorPatientRef = "",
                 modifierItem = null,
                 showPaymentModal = false,
@@ -332,6 +356,7 @@ class PosViewModel(
                 searchQuery = "",
                 selectedCategory = "All",
                 billDiscountValue = 0.0,
+                billDiscountReason = "",
                 doctorPatientRef = "",
                 modifierItem = null,
                 showPaymentModal = false,
@@ -560,9 +585,13 @@ class PosViewModel(
         }
     }
 
+    fun updateBillDiscountReason(reason: String) {
+        _uiState.update { it.copy(billDiscountReason = reason.take(80)) }
+    }
+
     fun clearCart() {
         updateCart(emptyList())
-        _uiState.update { it.copy(billDiscountValue = 0.0, doctorPatientRef = "") }
+        _uiState.update { it.copy(billDiscountValue = 0.0, billDiscountReason = "", doctorPatientRef = "") }
     }
 
     private fun updateCart(newCart: List<CartLineItem>, clearModifier: Boolean = false) {
@@ -620,6 +649,20 @@ class PosViewModel(
             timestampMs = now,
             items = state.cart
         )
+
+        val serializedKotLines = BillingCalculator.toSerializedLines(state.cart)
+        val kotLog = KotLogRecord(
+            id = "kot_${now}_${UUID.randomUUID().toString().take(6)}",
+            tenantId = state.activeTenantId,
+            kotNumber = kotNumber,
+            orderLabel = orderLabel,
+            items = serializedKotLines,
+            totalValue = serializedKotLines.sumOf { it.lineTotal },
+            staffName = state.currentUser?.name.orEmpty().ifBlank { "Staff" },
+            status = KotStatus.SENT,
+            timestampMs = now
+        )
+        viewModelScope.launch { repository.saveKotLog(kotLog) }
 
         val kotPrinter = state.activeKotPrinter
         if (kotPrinter != null && kotPrinter.autoPrint && kotPrinter.connectionType != PrinterConnectionType.SYSTEM_PRINT) {
@@ -779,6 +822,16 @@ class PosViewModel(
         }
 
         val summary = state.billingSummary
+        val totalDisc = summary.itemDiscounts + summary.billDiscountAmount
+        val discLabel = when {
+            state.billDiscountValue > 0.0 && state.billDiscountType == DiscountType.PERCENT ->
+                "${state.billDiscountValue.toInt()}% off"
+            state.billDiscountValue > 0.0 ->
+                "${BillingCalculator.formatInr(state.billDiscountValue, showDecimals = false)} flat"
+            summary.itemDiscounts > 0.0 -> "Item disc"
+            else -> ""
+        }
+        val staffName = state.currentUser?.name.orEmpty().ifBlank { "Staff" }
         val invoice = InvoiceRecord(
             invoiceNumber = invNum,
             tenantId = state.activeTenantId,
@@ -788,7 +841,7 @@ class PosViewModel(
             customerOrRef = state.doctorPatientRef.ifBlank { "Walk-in Customer" },
             items = BillingCalculator.toSerializedLines(state.cart),
             subtotal = summary.subtotal,
-            totalDiscount = summary.itemDiscounts + summary.billDiscountAmount,
+            totalDiscount = totalDisc,
             cgstAmount = summary.cgstAmount,
             sgstAmount = summary.sgstAmount,
             roundOff = summary.roundOff,
@@ -797,7 +850,11 @@ class PosViewModel(
             paymentSplits = splits.ifEmpty { listOf(PaymentSplit(method, summary.grandTotal)) },
             syncStatus = if (state.isOnline) SyncStatus.SYNCED else SyncStatus.PENDING,
             isPrinted = false,
-            isVoided = false
+            isVoided = false,
+            cashierName = staffName,
+            discountLabel = discLabel,
+            discountReason = if (totalDisc > 0.0) state.billDiscountReason.ifBlank { "Counter Discount" } else "",
+            discountApprovedBy = if (totalDisc > 0.0) staffName else ""
         )
 
         val cartSnapshot = state.cart
@@ -837,6 +894,7 @@ class PosViewModel(
             it.copy(
                 cart = emptyList(),
                 billDiscountValue = 0.0,
+                billDiscountReason = "",
                 doctorPatientRef = "",
                 showPaymentModal = false,
                 previewInvoice = invoice,
@@ -846,6 +904,55 @@ class PosViewModel(
                 } else {
                     "Offline: Bill $invNum queued locally"
                 }
+            )
+        }
+    }
+
+    fun voidActiveKot(reason: String) {
+        val state = _uiState.value
+        if (state.tenantType != IndustryMode.RESTAURANT) return
+        val tbl = if (state.orderType == OrderType.DINE_IN) state.selectedTable else null
+        val kotNumber = tbl?.kotCount ?: (nonTableKotSeq.coerceAtLeast(1))
+        val orderLabel = if (tbl != null) "Dine-In · ${tbl.label}" else state.orderType.label
+        val lines = BillingCalculator.toSerializedLines(state.cart)
+        val now = System.currentTimeMillis()
+        val voidedBy = state.currentUser?.name.orEmpty().ifBlank { "Manager" }
+        val cleanReason = reason.trim().ifBlank { "Cancelled at POS" }
+
+        val voidLog = KotLogRecord(
+            id = "kot_void_${now}_${UUID.randomUUID().toString().take(6)}",
+            tenantId = state.activeTenantId,
+            kotNumber = kotNumber.coerceAtLeast(1),
+            orderLabel = orderLabel,
+            items = lines,
+            totalValue = lines.sumOf { it.lineTotal },
+            staffName = voidedBy,
+            status = KotStatus.VOIDED,
+            voidReason = cleanReason,
+            voidedBy = voidedBy,
+            voidedAtMs = now,
+            timestampMs = now
+        )
+        viewModelScope.launch {
+            repository.saveKotLog(voidLog)
+            if (tbl != null) {
+                val clearedTbl = tbl.copy(
+                    status = TableStatus.AVAILABLE,
+                    kotCount = 0,
+                    activeItemsJson = "[]",
+                    activeTotal = 0.0
+                )
+                repository.saveTable(clearedTbl)
+                if (state.isOnline) reportCloudWriteResult(cloudRepository.upsertTable(clearedTbl))
+            }
+        }
+        _uiState.update {
+            it.copy(
+                cart = emptyList(),
+                billDiscountValue = 0.0,
+                billDiscountReason = "",
+                billingSummary = BillingCalculator.calculate(emptyList(), 0.0, DiscountType.PERCENT),
+                toastMessage = "KOT #$kotNumber voided & logged in Audit"
             )
         }
     }
@@ -890,18 +997,74 @@ class PosViewModel(
         }
     }
 
-    fun voidInvoice(invoiceNumber: String) {
+    fun voidInvoice(invoiceNumber: String, reason: String = "Voided at counter") {
         if (!_uiState.value.canVoidBill) {
             showToast("Permission denied: cannot void bills")
             return
         }
+        val staff = _uiState.value.currentUser?.name.orEmpty().ifBlank { "Manager" }
+        val cleanReason = reason.trim().ifBlank { "Voided at counter" }
+        val now = System.currentTimeMillis()
         viewModelScope.launch {
-            repository.voidInvoice(invoiceNumber)
+            repository.voidInvoice(invoiceNumber, cleanReason, staff, now)
             if (_uiState.value.isOnline) {
                 reportCloudWriteResult(cloudRepository.updateInvoiceStatus(invoiceNumber, voided = true))
             }
         }
         showToast("Invoice $invoiceNumber marked as VOID")
+    }
+
+    // === REPORTS / Z-REPORT / SUPPLIER DUES ACTIONS ===
+    fun addCashDrawerEntry(type: CashEntryType, amount: Double, note: String) {
+        val state = _uiState.value
+        if (amount <= 0.0 || state.activeTenantId.isBlank()) return
+        val entry = CashDrawerEntry(
+            id = "cash_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(5)}",
+            tenantId = state.activeTenantId,
+            mode = state.tenantType,
+            type = type,
+            amount = amount,
+            note = note.trim().ifBlank { type.label },
+            staffName = state.currentUser?.name.orEmpty().ifBlank { "Owner" },
+            timestampMs = System.currentTimeMillis()
+        )
+        viewModelScope.launch { repository.saveCashDrawerEntry(entry) }
+        showToast("${type.label} (${BillingCalculator.formatInr(amount, false)}) recorded")
+    }
+
+    fun addSupplierDue(
+        supplierName: String,
+        invoiceRef: String,
+        totalAmount: Double,
+        paidAmount: Double,
+        dueDate: String,
+        notes: String
+    ) {
+        val state = _uiState.value
+        if (supplierName.isBlank() || totalAmount <= 0.0 || state.activeTenantId.isBlank()) return
+        val due = SupplierDueRecord(
+            id = "sup_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(5)}",
+            tenantId = state.activeTenantId,
+            supplierName = supplierName.trim(),
+            invoiceRef = invoiceRef.trim().ifBlank { "PUR-${(100..999).random()}" },
+            totalAmount = totalAmount,
+            paidAmount = paidAmount.coerceIn(0.0, totalAmount),
+            dueDate = dueDate.trim(),
+            notes = notes.trim(),
+            timestampMs = System.currentTimeMillis()
+        )
+        viewModelScope.launch { repository.saveSupplierDue(due) }
+        showToast("Added purchase bill from ${due.supplierName}")
+    }
+
+    fun recordSupplierPayment(dueId: String, payAmount: Double) {
+        val existing = _uiState.value.supplierDues.find { it.id == dueId } ?: return
+        if (payAmount <= 0.0) return
+        val updated = existing.copy(
+            paidAmount = (existing.paidAmount + payAmount).coerceAtMost(existing.totalAmount)
+        )
+        viewModelScope.launch { repository.saveSupplierDue(updated) }
+        showToast("Paid ${BillingCalculator.formatInr(payAmount, false)} to ${existing.supplierName}")
     }
 
     fun deleteInvoice(invoiceNumber: String) {

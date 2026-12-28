@@ -107,7 +107,56 @@ data class InvoiceEntity(
     val paymentSplitsJson: String,
     val syncStatus: String,
     val isPrinted: Boolean,
-    val isVoided: Boolean
+    val isVoided: Boolean,
+    val cashierName: String = "",
+    val voidReason: String = "",
+    val voidedBy: String = "",
+    val voidedAtMs: Long = 0L,
+    val discountLabel: String = "",
+    val discountReason: String = "",
+    val discountApprovedBy: String = ""
+)
+
+@Entity(tableName = "kot_logs")
+data class KotLogEntity(
+    @PrimaryKey val id: String,
+    val tenantId: String,
+    val kotNumber: Int,
+    val orderLabel: String,
+    val itemsJson: String,
+    val totalValue: Double,
+    val staffName: String,
+    val status: String,
+    val voidReason: String,
+    val voidedBy: String,
+    val voidedAtMs: Long,
+    val timestampMs: Long,
+    val linkedInvoiceNumber: String
+)
+
+@Entity(tableName = "cash_drawer")
+data class CashDrawerEntity(
+    @PrimaryKey val id: String,
+    val tenantId: String,
+    val mode: String,
+    val type: String,
+    val amount: Double,
+    val note: String,
+    val staffName: String,
+    val timestampMs: Long
+)
+
+@Entity(tableName = "supplier_dues")
+data class SupplierDueEntity(
+    @PrimaryKey val id: String,
+    val tenantId: String,
+    val supplierName: String,
+    val invoiceRef: String,
+    val totalAmount: Double,
+    val paidAmount: Double,
+    val dueDate: String,
+    val notes: String,
+    val timestampMs: Long
 )
 
 @Entity(tableName = "store_settings")

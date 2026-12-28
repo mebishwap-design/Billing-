@@ -72,8 +72,8 @@ fun TopHeaderBar(
     onToggleOnline: (Boolean) -> Unit,
     onTapSyncBanner: () -> Unit,
     onLogout: () -> Unit,
-    showOfflineToggle: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showOfflineToggle: Boolean = true
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),

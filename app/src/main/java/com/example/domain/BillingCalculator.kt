@@ -105,7 +105,8 @@ object BillingCalculator {
             modifiers = line.selectedModifiers,
             batchNumber = line.item.batchNumber,
             expiryDate = line.item.expiryDate,
-            isScheduleH = line.item.isScheduleH
+            isScheduleH = line.item.isScheduleH,
+            category = line.item.category
         )
     }
 

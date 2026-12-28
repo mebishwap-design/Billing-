@@ -11,11 +11,14 @@ import androidx.room.RoomDatabase
         CatalogItemEntity::class,
         TableEntity::class,
         InvoiceEntity::class,
+        KotLogEntity::class,
+        CashDrawerEntity::class,
+        SupplierDueEntity::class,
         SettingsEntity::class,
         PrinterEntity::class,
         TenantEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class PosDatabase : RoomDatabase() {

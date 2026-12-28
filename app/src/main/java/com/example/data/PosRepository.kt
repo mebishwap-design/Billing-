@@ -44,6 +44,20 @@ class PosRepository(private val dao: PosDao) {
         list.map { it.toDomain() }
     }
 
+    val kotLogs: Flow<List<KotLogRecord>> = dao.observeKotLogs().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val cashDrawerEntries: Flow<List<CashDrawerEntry>> = dao.observeCashDrawer().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val supplierDues: Flow<List<SupplierDueRecord>> = dao.observeSupplierDues().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    private val knownRemoteInvoiceNumbers = mutableSetOf<String>()
+
     suspend fun ensureSeeded() {
         if (dao.countTenants() == 0) {
             dao.upsertTenants(SeedData.initialTenants().map { it.toEntity() })
@@ -58,25 +72,41 @@ class PosRepository(private val dao: PosDao) {
             dao.upsertCatalogItems(SeedData.initialCatalog().map { it.toEntity() })
             dao.upsertTables(SeedData.initialTables().map { it.toEntity() })
             dao.saveSettings(SeedData.initialSettings())
-            if (dao.countInvoices() == 0) {
-                dao.insertInvoices(SeedData.initialInvoices())
-            }
+        }
+        if (dao.countInvoices() == 0) {
+            dao.insertInvoices(SeedData.initialInvoices())
+        }
+        if (dao.countKotLogs() == 0) {
+            dao.insertKotLogs(SeedData.initialKotLogs())
+        }
+        if (dao.countCashDrawer() == 0) {
+            dao.insertCashDrawerEntries(SeedData.initialCashDrawerEntries())
+        }
+        if (dao.countSupplierDues() == 0) {
+            dao.upsertSupplierDues(SeedData.initialSupplierDues())
         }
     }
 
     suspend fun resetDemoData() {
+        knownRemoteInvoiceNumbers.clear()
         dao.clearTenants()
         dao.clearStaff()
         dao.clearCatalog()
         dao.clearTables()
         dao.clearInvoices()
         dao.clearPrinters()
+        dao.clearKotLogs()
+        dao.clearCashDrawer()
+        dao.clearSupplierDues()
         dao.upsertTenants(SeedData.initialTenants().map { it.toEntity() })
         dao.upsertStaffList(SeedData.initialStaff().map { it.toEntity() })
         dao.upsertCatalogItems(SeedData.initialCatalog().map { it.toEntity() })
         dao.upsertTables(SeedData.initialTables().map { it.toEntity() })
         dao.insertInvoices(SeedData.initialInvoices())
         dao.upsertPrinters(SeedData.initialPrinters().map { it.toEntity() })
+        dao.insertKotLogs(SeedData.initialKotLogs())
+        dao.insertCashDrawerEntries(SeedData.initialCashDrawerEntries())
+        dao.upsertSupplierDues(SeedData.initialSupplierDues())
         dao.saveSettings(SeedData.initialSettings())
     }
 
@@ -109,12 +139,42 @@ class PosRepository(private val dao: PosDao) {
     }
 
     suspend fun mergeInvoicesFromCloud(remoteInvoices: List<InvoiceRecord>) {
-        // Keep locally queued PENDING offline bills intact until uploaded
-        val pendingIds = dao.getPendingInvoices().map { it.invoiceNumber }.toSet()
-        dao.clearSyncedInvoices()
-        val nonPendingRemote = remoteInvoices.filterNot { it.invoiceNumber in pendingIds }
-        if (nonPendingRemote.isNotEmpty()) {
-            dao.insertInvoices(nonPendingRemote.map { it.toEntity() })
+        // Keep locally queued PENDING offline bills & local audit metadata intact
+        val existingByNumber = dao.getAllInvoicesOnce().associateBy { it.invoiceNumber }
+        val pendingIds = existingByNumber.values
+            .filter { it.syncStatus == SyncStatus.PENDING.name }
+            .map { it.invoiceNumber }
+            .toSet()
+        val remoteIds = remoteInvoices.map { it.invoiceNumber }.toSet()
+        val deletedRemotely = knownRemoteInvoiceNumbers - remoteIds
+        deletedRemotely.forEach { num ->
+            if (num !in pendingIds) {
+                dao.deleteInvoiceByNumber(num)
+            }
+        }
+        knownRemoteInvoiceNumbers.clear()
+        knownRemoteInvoiceNumbers.addAll(remoteIds)
+
+        val mergedRemote = remoteInvoices
+            .filterNot { it.invoiceNumber in pendingIds }
+            .map { remote ->
+                val local = existingByNumber[remote.invoiceNumber]
+                if (local == null) {
+                    remote.toEntity()
+                } else {
+                    remote.copy(
+                        cashierName = remote.cashierName.ifBlank { local.cashierName },
+                        voidReason = remote.voidReason.ifBlank { local.voidReason },
+                        voidedBy = remote.voidedBy.ifBlank { local.voidedBy },
+                        voidedAtMs = if (remote.voidedAtMs > 0L) remote.voidedAtMs else local.voidedAtMs,
+                        discountLabel = remote.discountLabel.ifBlank { local.discountLabel },
+                        discountReason = remote.discountReason.ifBlank { local.discountReason },
+                        discountApprovedBy = remote.discountApprovedBy.ifBlank { local.discountApprovedBy }
+                    ).toEntity()
+                }
+            }
+        if (mergedRemote.isNotEmpty()) {
+            dao.insertInvoices(mergedRemote)
         }
     }
 
@@ -232,7 +292,14 @@ class PosRepository(private val dao: PosDao) {
         paymentSplitsJson = splitsAdapter.toJson(paymentSplits),
         syncStatus = syncStatus.name,
         isPrinted = isPrinted,
-        isVoided = isVoided
+        isVoided = isVoided,
+        cashierName = cashierName,
+        voidReason = voidReason,
+        voidedBy = voidedBy,
+        voidedAtMs = voidedAtMs,
+        discountLabel = discountLabel,
+        discountReason = discountReason,
+        discountApprovedBy = discountApprovedBy
     )
 
     suspend fun syncPendingInvoices(tenantId: String? = null): Int {
@@ -254,12 +321,28 @@ class PosRepository(private val dao: PosDao) {
         dao.markInvoicePrinted(invoiceNumber)
     }
 
-    suspend fun voidInvoice(invoiceNumber: String) {
-        dao.voidInvoice(invoiceNumber)
+    suspend fun voidInvoice(invoiceNumber: String, reason: String, voidedBy: String, voidedAtMs: Long) {
+        dao.voidInvoice(invoiceNumber, reason, voidedBy, voidedAtMs)
     }
 
     suspend fun deleteInvoice(invoiceNumber: String) {
         dao.deleteInvoiceByNumber(invoiceNumber)
+    }
+
+    suspend fun saveKotLog(log: KotLogRecord) {
+        dao.insertKotLog(log.toEntity())
+    }
+
+    suspend fun voidKotLog(id: String, reason: String, voidedBy: String, voidedAtMs: Long) {
+        dao.voidKotLog(id, reason, voidedBy, voidedAtMs)
+    }
+
+    suspend fun saveCashDrawerEntry(entry: CashDrawerEntry) {
+        dao.insertCashDrawerEntry(entry.toEntity())
+    }
+
+    suspend fun saveSupplierDue(due: SupplierDueRecord) {
+        dao.upsertSupplierDue(due.toEntity())
     }
 
     fun serializeCart(items: List<CartLineItem>): String = cartAdapter.toJson(items)
@@ -451,7 +534,92 @@ class PosRepository(private val dao: PosDao) {
         paymentSplits = runCatching { splitsAdapter.fromJson(paymentSplitsJson).orEmpty() }.getOrDefault(emptyList()),
         syncStatus = runCatching { SyncStatus.valueOf(syncStatus) }.getOrDefault(SyncStatus.PENDING),
         isPrinted = isPrinted,
-        isVoided = isVoided
+        isVoided = isVoided,
+        cashierName = cashierName,
+        voidReason = voidReason,
+        voidedBy = voidedBy,
+        voidedAtMs = voidedAtMs,
+        discountLabel = discountLabel,
+        discountReason = discountReason,
+        discountApprovedBy = discountApprovedBy
+    )
+
+    private fun KotLogEntity.toDomain() = KotLogRecord(
+        id = id,
+        tenantId = tenantId,
+        kotNumber = kotNumber,
+        orderLabel = orderLabel,
+        items = runCatching { lineItemsAdapter.fromJson(itemsJson).orEmpty() }.getOrDefault(emptyList()),
+        totalValue = totalValue,
+        staffName = staffName,
+        status = runCatching { KotStatus.valueOf(status) }.getOrDefault(KotStatus.SENT),
+        voidReason = voidReason,
+        voidedBy = voidedBy,
+        voidedAtMs = voidedAtMs,
+        timestampMs = timestampMs,
+        linkedInvoiceNumber = linkedInvoiceNumber
+    )
+
+    private fun KotLogRecord.toEntity() = KotLogEntity(
+        id = id,
+        tenantId = tenantId,
+        kotNumber = kotNumber,
+        orderLabel = orderLabel,
+        itemsJson = lineItemsAdapter.toJson(items),
+        totalValue = totalValue,
+        staffName = staffName,
+        status = status.name,
+        voidReason = voidReason,
+        voidedBy = voidedBy,
+        voidedAtMs = voidedAtMs,
+        timestampMs = timestampMs,
+        linkedInvoiceNumber = linkedInvoiceNumber
+    )
+
+    private fun CashDrawerEntity.toDomain() = CashDrawerEntry(
+        id = id,
+        tenantId = tenantId,
+        mode = runCatching { IndustryMode.valueOf(mode) }.getOrDefault(IndustryMode.RESTAURANT),
+        type = runCatching { CashEntryType.valueOf(type) }.getOrDefault(CashEntryType.CASH_IN),
+        amount = amount,
+        note = note,
+        staffName = staffName,
+        timestampMs = timestampMs
+    )
+
+    private fun CashDrawerEntry.toEntity() = CashDrawerEntity(
+        id = id,
+        tenantId = tenantId,
+        mode = mode.name,
+        type = type.name,
+        amount = amount,
+        note = note,
+        staffName = staffName,
+        timestampMs = timestampMs
+    )
+
+    private fun SupplierDueEntity.toDomain() = SupplierDueRecord(
+        id = id,
+        tenantId = tenantId,
+        supplierName = supplierName,
+        invoiceRef = invoiceRef,
+        totalAmount = totalAmount,
+        paidAmount = paidAmount,
+        dueDate = dueDate,
+        notes = notes,
+        timestampMs = timestampMs
+    )
+
+    private fun SupplierDueRecord.toEntity() = SupplierDueEntity(
+        id = id,
+        tenantId = tenantId,
+        supplierName = supplierName,
+        invoiceRef = invoiceRef,
+        totalAmount = totalAmount,
+        paidAmount = paidAmount,
+        dueDate = dueDate,
+        notes = notes,
+        timestampMs = timestampMs
     )
 
     private fun PrinterEntity.toDomain() = PrinterConfig(

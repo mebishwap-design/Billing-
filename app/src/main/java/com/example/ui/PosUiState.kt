@@ -2,23 +2,27 @@ package com.example.ui
 
 import com.example.data.BillingSummary
 import com.example.data.CartLineItem
+import com.example.data.CashDrawerEntry
 import com.example.data.CatalogItem
 import com.example.data.DiningTable
 import com.example.data.DiscountType
 import com.example.data.IndustryMode
 import com.example.data.InvoiceRecord
+import com.example.data.KotLogRecord
 import com.example.data.KotTicket
 import com.example.data.OrderType
 import com.example.data.PrinterConfig
 import com.example.data.PrinterRole
 import com.example.data.StaffMember
 import com.example.data.StoreProfile
+import com.example.data.SupplierDueRecord
 import com.example.data.SyncStatus
 import com.example.data.TenantConfig
 
 enum class PosTab(val label: String) {
     BILLING("POS"),
     INVOICES("Invoices"),
+    REPORTS("Reports"),
     INVENTORY("Catalog"),
     STAFF("Staff"),
     SETTINGS("Settings")
@@ -51,7 +55,12 @@ data class PosUiState(
     val cart: List<CartLineItem> = emptyList(),
     val billDiscountValue: Double = 0.0,
     val billDiscountType: DiscountType = DiscountType.PERCENT,
+    val billDiscountReason: String = "",
     val billingSummary: BillingSummary = BillingSummary(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    // Reports, audit & cash ledger data
+    val kotLogs: List<KotLogRecord> = emptyList(),
+    val cashDrawerEntries: List<CashDrawerEntry> = emptyList(),
+    val supplierDues: List<SupplierDueRecord> = emptyList(),
     // Modals & sheets
     val modifierItem: CatalogItem? = null,
     val showPaymentModal: Boolean = false,
@@ -129,6 +138,15 @@ data class PosUiState(
     val tenantPrinters: List<PrinterConfig>
         get() = printers.filter { it.tenantId == activeTenantId }
 
+    val visibleKotLogs: List<KotLogRecord>
+        get() = kotLogs.filter { it.tenantId == activeTenantId }
+
+    val visibleCashDrawerEntries: List<CashDrawerEntry>
+        get() = cashDrawerEntries.filter { it.tenantId == activeTenantId && it.mode == tenantType }
+
+    val visibleSupplierDues: List<SupplierDueRecord>
+        get() = supplierDues.filter { it.tenantId == activeTenantId }
+
     val pendingSyncCount: Int
         get() = visibleInvoices.count { it.syncStatus == SyncStatus.PENDING && !it.isVoided }
 
@@ -171,6 +189,7 @@ data class PosUiState(
         get() = buildList {
             if (canCreateBill) add(PosTab.BILLING)
             add(PosTab.INVOICES)
+            if (canViewReports) add(PosTab.REPORTS)
             if (canManageCatalog || tenantType == IndustryMode.PHARMACY) add(PosTab.INVENTORY)
             if (canManageStaff) add(PosTab.STAFF)
             if ((currentUser?.manageStaff ?: false) || canManageCatalog) add(PosTab.SETTINGS)

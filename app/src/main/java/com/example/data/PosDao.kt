@@ -103,6 +103,9 @@ interface PosDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvoices(invoices: List<InvoiceEntity>)
 
+    @Query("SELECT * FROM invoices ORDER BY timestampMs DESC")
+    suspend fun getAllInvoicesOnce(): List<InvoiceEntity>
+
     @Query("UPDATE invoices SET syncStatus = :newStatus WHERE syncStatus = :oldStatus AND tenantId = :tenantId")
     suspend fun updateTenantSyncStatus(tenantId: String, oldStatus: String, newStatus: String): Int
 
@@ -112,8 +115,8 @@ interface PosDao {
     @Query("UPDATE invoices SET isPrinted = 1 WHERE invoiceNumber = :invoiceNumber")
     suspend fun markInvoicePrinted(invoiceNumber: String)
 
-    @Query("UPDATE invoices SET isVoided = 1 WHERE invoiceNumber = :invoiceNumber")
-    suspend fun voidInvoice(invoiceNumber: String)
+    @Query("UPDATE invoices SET isVoided = 1, voidReason = :reason, voidedBy = :voidedBy, voidedAtMs = :voidedAtMs WHERE invoiceNumber = :invoiceNumber")
+    suspend fun voidInvoice(invoiceNumber: String, reason: String, voidedBy: String, voidedAtMs: Long)
 
     @Query("DELETE FROM invoices WHERE invoiceNumber = :invoiceNumber")
     suspend fun deleteInvoiceByNumber(invoiceNumber: String)
@@ -129,6 +132,57 @@ interface PosDao {
 
     @Query("DELETE FROM invoices")
     suspend fun clearInvoices()
+
+    // KOT Audit Logs
+    @Query("SELECT * FROM kot_logs ORDER BY timestampMs DESC")
+    fun observeKotLogs(): Flow<List<KotLogEntity>>
+
+    @Query("SELECT COUNT(*) FROM kot_logs")
+    suspend fun countKotLogs(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertKotLog(log: KotLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertKotLogs(logs: List<KotLogEntity>)
+
+    @Query("UPDATE kot_logs SET status = 'VOIDED', voidReason = :reason, voidedBy = :voidedBy, voidedAtMs = :voidedAtMs WHERE id = :id")
+    suspend fun voidKotLog(id: String, reason: String, voidedBy: String, voidedAtMs: Long)
+
+    @Query("DELETE FROM kot_logs")
+    suspend fun clearKotLogs()
+
+    // Cash Drawer & Z-Report Ledger
+    @Query("SELECT * FROM cash_drawer ORDER BY timestampMs DESC")
+    fun observeCashDrawer(): Flow<List<CashDrawerEntity>>
+
+    @Query("SELECT COUNT(*) FROM cash_drawer")
+    suspend fun countCashDrawer(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCashDrawerEntry(entry: CashDrawerEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCashDrawerEntries(entries: List<CashDrawerEntity>)
+
+    @Query("DELETE FROM cash_drawer")
+    suspend fun clearCashDrawer()
+
+    // Pharmacy Purchase / Supplier Dues
+    @Query("SELECT * FROM supplier_dues ORDER BY timestampMs DESC")
+    fun observeSupplierDues(): Flow<List<SupplierDueEntity>>
+
+    @Query("SELECT COUNT(*) FROM supplier_dues")
+    suspend fun countSupplierDues(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSupplierDue(due: SupplierDueEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSupplierDues(dues: List<SupplierDueEntity>)
+
+    @Query("DELETE FROM supplier_dues")
+    suspend fun clearSupplierDues()
 
     // Settings
     @Query("SELECT * FROM store_settings WHERE id = 1")
