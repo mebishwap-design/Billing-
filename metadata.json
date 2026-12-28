@@ -1,0 +1,6 @@
+{
+  "name": "LedgerPOS",
+  "description": "Dual-mode Point-of-Sale and GST billing app for Restaurants and Pharmacies with offline sync queue, table/KOT management, batch/expiry tracking, and thermal receipt previews.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

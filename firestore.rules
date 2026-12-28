@@ -1,0 +1,410 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Global Hardened Helpers ===
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+    function isBoundedStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+    function isOptionalBoundedStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function isValidStringList(data, key, maxSize) {
+      return (key in data) &&
+             data[key] is list &&
+             data[key].size() <= maxSize &&
+             (data[key].size() == 0 || data[key][0] is string);
+    }
+    function isValidMapList(data, key, maxSize) {
+      return (key in data) &&
+             data[key] is list &&
+             data[key].size() <= maxSize &&
+             (data[key].size() == 0 || data[key][0] is map);
+    }
+
+    // === Entity Validation Blueprints ===
+    function isValidUserWorkspace(data, userId) {
+      return data.userId == userId &&
+             isBoundedStr(data.userId, 1, 128) &&
+             isOptionalBoundedStr(data, 'displayName', 120) &&
+             isOptionalBoundedStr(data, 'email', 200) &&
+             data.workspaceSeeded is bool;
+    }
+
+    function isValidTenant(data) {
+      return isBoundedStr(data.businessName, 1, 120) &&
+             data.businessType in ['RESTAURANT', 'PHARMACY'] &&
+             data.plan in ['PILOT', 'STARTER', 'PRO'] &&
+             data.status in ['ACTIVE', 'SUSPENDED', 'PILOT'] &&
+             isBoundedStr(data.renewalDate, 1, 32) &&
+             isOptionalBoundedStr(data, 'ownerName', 120) &&
+             isOptionalBoundedStr(data, 'address', 300) &&
+             isOptionalBoundedStr(data, 'phone', 40) &&
+             isOptionalBoundedStr(data, 'gstin', 32) &&
+             isOptionalBoundedStr(data, 'fssaiNumber', 40) &&
+             isOptionalBoundedStr(data, 'drugLicense', 60) &&
+             isOptionalBoundedStr(data, 'upiId', 120) &&
+             (!('defaultGstPercent' in data) || (data.defaultGstPercent is number && data.defaultGstPercent >= 0 && data.defaultGstPercent <= 100)) &&
+             data.taxInclusive is bool &&
+             data.thermalWidthMm in [58, 80] &&
+             (!('kotStations' in data) || (data.kotStations is list && data.kotStations.size() <= 30 && (data.kotStations.size() == 0 || data.kotStations[0] is string))) &&
+             data.featureKotPrinting is bool &&
+             data.featureSplitPayments is bool &&
+             data.featureStaffAccess is bool &&
+             data.featureWhatsappBills is bool &&
+             data.featureOfflineSync is bool &&
+             data.hasCompletedOfflineSyncTest is bool &&
+             (!('createdAtMs' in data) || data.createdAtMs is int);
+    }
+
+    function isValidStaff(data) {
+      return isValidId(data.tenantId) &&
+             data.businessType in ['RESTAURANT', 'PHARMACY'] &&
+             isBoundedStr(data.businessName, 1, 120) &&
+             isBoundedStr(data.name, 1, 120) &&
+             isBoundedStr(data.emailOrPhone, 1, 160) &&
+             isBoundedStr(data.pin, 1, 64) &&
+             isBoundedStr(data.roleLabel, 1, 40) &&
+             data.active is bool &&
+             data.createBill is bool &&
+             data.sendKot is bool &&
+             data.applyDiscount is bool &&
+             data.voidBill is bool &&
+             data.manageCatalog is bool &&
+             data.viewReports is bool &&
+             data.manageStaff is bool;
+    }
+
+    function isValidCatalogItem(data) {
+      return isValidId(data.tenantId) &&
+             data.mode in ['RESTAURANT', 'PHARMACY'] &&
+             isBoundedStr(data.sku, 0, 64) &&
+             isBoundedStr(data.name, 1, 160) &&
+             isBoundedStr(data.category, 1, 80) &&
+             data.price is number && data.price >= 0 && data.price <= 1000000 &&
+             data.gstPercent is number && data.gstPercent >= 0 && data.gstPercent <= 100 &&
+             data.stockUnits is number && data.stockUnits >= 0 && data.stockUnits <= 10000000 &&
+             data.available is bool &&
+             data.veg is bool &&
+             isValidStringList(data, 'modifiers', 30) &&
+             isOptionalBoundedStr(data, 'kotStation', 80) &&
+             isOptionalBoundedStr(data, 'genericSalt', 200) &&
+             isOptionalBoundedStr(data, 'hsnCode', 32) &&
+             (!('purchasePrice' in data) || (data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 1000000)) &&
+             isOptionalBoundedStr(data, 'manufacturer', 120) &&
+             isOptionalBoundedStr(data, 'batchNumber', 64) &&
+             isOptionalBoundedStr(data, 'expiryDate', 20) &&
+             data.tabletsPerStrip is int && data.tabletsPerStrip >= 1 && data.tabletsPerStrip <= 1000 &&
+             data.scheduleH is bool;
+    }
+
+    function isValidDiningTable(data) {
+      return isValidId(data.tenantId) &&
+             isBoundedStr(data.label, 1, 40) &&
+             data.seats is int && data.seats >= 1 && data.seats <= 50 &&
+             data.status in ['AVAILABLE', 'OCCUPIED', 'BILL_PRINTED'] &&
+             data.kotCount is int && data.kotCount >= 0 && data.kotCount <= 10000 &&
+             isValidMapList(data, 'activeItems', 100) &&
+             data.activeTotal is number && data.activeTotal >= 0 && data.activeTotal <= 10000000;
+    }
+
+    function isValidInvoice(data) {
+      return isValidId(data.tenantId) &&
+             isBoundedStr(data.invoiceNumber, 1, 64) &&
+             data.mode in ['RESTAURANT', 'PHARMACY'] &&
+             data.timestampMs is int && data.timestampMs >= 0 &&
+             isBoundedStr(data.orderMeta, 0, 200) &&
+             isBoundedStr(data.customerOrRef, 0, 200) &&
+             isValidMapList(data, 'items', 150) &&
+             data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 10000000 &&
+             data.totalDiscount is number && data.totalDiscount >= 0 && data.totalDiscount <= 10000000 &&
+             data.cgstAmount is number && data.cgstAmount >= 0 && data.cgstAmount <= 10000000 &&
+             data.sgstAmount is number && data.sgstAmount >= 0 && data.sgstAmount <= 10000000 &&
+             data.roundOff is number && data.roundOff >= -10 && data.roundOff <= 10 &&
+             data.grandTotal is number && data.grandTotal >= 0 && data.grandTotal <= 10000000 &&
+             data.paymentMethod in ['CASH', 'CARD', 'UPI', 'CREDIT', 'SPLIT'] &&
+             isValidMapList(data, 'paymentSplits', 10) &&
+             data.syncStatus in ['PENDING', 'SYNCED'] &&
+             data.printed is bool &&
+             data.voided is bool;
+    }
+
+    function isValidPrinter(data) {
+      return isValidId(data.tenantId) &&
+             isBoundedStr(data.name, 1, 100) &&
+             data.role in ['BILL', 'KOT', 'BOTH'] &&
+             data.connectionType in ['NETWORK_TCP', 'BLUETOOTH', 'SYSTEM_PRINT'] &&
+             isOptionalBoundedStr(data, 'ipAddress', 64) &&
+             data.port is int && data.port >= 1 && data.port <= 65535 &&
+             isOptionalBoundedStr(data, 'bluetoothName', 120) &&
+             isOptionalBoundedStr(data, 'bluetoothMac', 40) &&
+             data.paperWidthMm in [58, 80] &&
+             data.autoPrint is bool &&
+             data.enabled is bool;
+    }
+
+    // === Operator Workspace Root (PII isolated to owner UID) ===
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'workspaceSeeded', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'workspaceSeeded', 'createdAt', 'updatedAt']) &&
+                       isValidUserWorkspace(incoming(), userId) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserWorkspace(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'workspaceSeeded', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // === Multi-Tenant Clients ===
+      match /tenants/{tenantId} {
+        allow get: if isOwner(userId) && isValidId(tenantId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(tenantId) &&
+                         incoming().keys().hasAll([
+                           'businessName', 'businessType', 'plan', 'status', 'renewalDate',
+                           'taxInclusive', 'thermalWidthMm', 'featureKotPrinting',
+                           'featureSplitPayments', 'featureStaffAccess', 'featureWhatsappBills',
+                           'featureOfflineSync', 'hasCompletedOfflineSyncTest', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'businessName', 'businessType', 'plan', 'status', 'renewalDate',
+                           'ownerName', 'address', 'phone', 'gstin', 'fssaiNumber', 'drugLicense',
+                           'upiId', 'defaultGstPercent', 'taxInclusive', 'thermalWidthMm',
+                           'kotStations', 'featureKotPrinting', 'featureSplitPayments',
+                           'featureStaffAccess', 'featureWhatsappBills', 'featureOfflineSync',
+                           'hasCompletedOfflineSyncTest', 'createdAtMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTenant(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(tenantId) &&
+                         isValidTenant(incoming()) &&
+                         incoming().businessType == existing().businessType &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'businessName', 'plan', 'status', 'renewalDate', 'ownerName',
+                           'address', 'phone', 'gstin', 'fssaiNumber', 'drugLicense',
+                           'upiId', 'defaultGstPercent', 'taxInclusive', 'thermalWidthMm',
+                           'kotStations', 'featureKotPrinting', 'featureSplitPayments',
+                           'featureStaffAccess', 'featureWhatsappBills', 'featureOfflineSync',
+                           'hasCompletedOfflineSyncTest', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(tenantId);
+      }
+
+      // === Staff Accounts ===
+      match /staff/{staffId} {
+        allow get: if isOwner(userId) && isValidId(staffId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(staffId) &&
+                         incoming().keys().hasAll([
+                           'tenantId', 'businessType', 'businessName', 'name', 'emailOrPhone',
+                           'pin', 'roleLabel', 'active', 'createBill', 'sendKot', 'applyDiscount',
+                           'voidBill', 'manageCatalog', 'viewReports', 'manageStaff', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'tenantId', 'businessType', 'businessName', 'name', 'emailOrPhone',
+                           'pin', 'roleLabel', 'active', 'createBill', 'sendKot', 'applyDiscount',
+                           'voidBill', 'manageCatalog', 'viewReports', 'manageStaff', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidStaff(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(staffId) &&
+                         isValidStaff(incoming()) &&
+                         incoming().tenantId == existing().tenantId &&
+                         incoming().businessType == existing().businessType &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'businessName', 'name', 'emailOrPhone', 'pin', 'roleLabel',
+                           'active', 'createBill', 'sendKot', 'applyDiscount', 'voidBill',
+                           'manageCatalog', 'viewReports', 'manageStaff', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(staffId);
+      }
+
+      // === Catalog Items (Dishes & Medicines) ===
+      match /catalog/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll([
+                           'tenantId', 'mode', 'sku', 'name', 'category', 'price', 'gstPercent',
+                           'stockUnits', 'available', 'veg', 'modifiers', 'tabletsPerStrip',
+                           'scheduleH', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'tenantId', 'mode', 'sku', 'name', 'category', 'price', 'gstPercent',
+                           'stockUnits', 'available', 'veg', 'modifiers', 'kotStation',
+                           'genericSalt', 'hsnCode', 'purchasePrice', 'manufacturer',
+                           'batchNumber', 'expiryDate', 'tabletsPerStrip', 'scheduleH',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCatalogItem(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidCatalogItem(incoming()) &&
+                         incoming().tenantId == existing().tenantId &&
+                         incoming().mode == existing().mode &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'sku', 'name', 'category', 'price', 'gstPercent', 'stockUnits',
+                           'available', 'veg', 'modifiers', 'kotStation', 'genericSalt',
+                           'hsnCode', 'purchasePrice', 'manufacturer', 'batchNumber',
+                           'expiryDate', 'tabletsPerStrip', 'scheduleH', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // === Dining Tables ===
+      match /tables/{tableId} {
+        allow get: if isOwner(userId) && isValidId(tableId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(tableId) &&
+                         incoming().keys().hasAll([
+                           'tenantId', 'label', 'seats', 'status', 'kotCount',
+                           'activeItems', 'activeTotal', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'tenantId', 'label', 'seats', 'status', 'kotCount',
+                           'activeItems', 'activeTotal', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDiningTable(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(tableId) &&
+                         isValidDiningTable(incoming()) &&
+                         incoming().tenantId == existing().tenantId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'label', 'seats', 'status', 'kotCount', 'activeItems', 'activeTotal', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(tableId);
+      }
+
+      // === Invoices ===
+      match /invoices/{invoiceId} {
+        allow get: if isOwner(userId) && isValidId(invoiceId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(invoiceId) &&
+                         incoming().keys().hasAll([
+                           'invoiceNumber', 'tenantId', 'mode', 'timestampMs', 'orderMeta',
+                           'customerOrRef', 'items', 'subtotal', 'totalDiscount', 'cgstAmount',
+                           'sgstAmount', 'roundOff', 'grandTotal', 'paymentMethod',
+                           'paymentSplits', 'syncStatus', 'printed', 'voided', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'invoiceNumber', 'tenantId', 'mode', 'timestampMs', 'orderMeta',
+                           'customerOrRef', 'items', 'subtotal', 'totalDiscount', 'cgstAmount',
+                           'sgstAmount', 'roundOff', 'grandTotal', 'paymentMethod',
+                           'paymentSplits', 'syncStatus', 'printed', 'voided', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidInvoice(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(invoiceId) &&
+                         isValidInvoice(incoming()) &&
+                         incoming().invoiceNumber == existing().invoiceNumber &&
+                         incoming().tenantId == existing().tenantId &&
+                         incoming().mode == existing().mode &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'syncStatus', 'printed', 'voided', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(invoiceId);
+      }
+
+      // === Printer Configurations ===
+      match /printers/{printerId} {
+        allow get: if isOwner(userId) && isValidId(printerId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(printerId) &&
+                         incoming().keys().hasAll([
+                           'tenantId', 'name', 'role', 'connectionType', 'port',
+                           'paperWidthMm', 'autoPrint', 'enabled', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'tenantId', 'name', 'role', 'connectionType', 'ipAddress',
+                           'port', 'bluetoothName', 'bluetoothMac', 'paperWidthMm',
+                           'autoPrint', 'enabled', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPrinter(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(printerId) &&
+                         isValidPrinter(incoming()) &&
+                         incoming().tenantId == existing().tenantId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'role', 'connectionType', 'ipAddress', 'port',
+                           'bluetoothName', 'bluetoothMac', 'paperWidthMm',
+                           'autoPrint', 'enabled', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(printerId);
+      }
+    }
+  }
+}

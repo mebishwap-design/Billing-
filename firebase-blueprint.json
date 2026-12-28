@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "User Workspace",
+      "description": "Authenticated Google operator cloud account profile and workspace seed state.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in Google account."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google profile."
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address from Google profile."
+        },
+        "workspaceSeeded": {
+          "type": "boolean",
+          "description": "Whether initial starter tenants and data have been uploaded."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (clients must write FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (clients must write FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "workspaceSeeded", "createdAt", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Multi-tenant client store configuration (Restaurant or Pharmacy) with status and feature flags.",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string", "description": "Client store display name." },
+        "businessType": { "type": "string", "enum": ["RESTAURANT", "PHARMACY"] },
+        "plan": { "type": "string", "enum": ["PILOT", "STARTER", "PRO"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "PILOT"] },
+        "renewalDate": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "gstin": { "type": "string" },
+        "fssaiNumber": { "type": "string" },
+        "drugLicense": { "type": "string" },
+        "upiId": { "type": "string" },
+        "defaultGstPercent": { "type": "number" },
+        "taxInclusive": { "type": "boolean" },
+        "thermalWidthMm": { "type": "integer" },
+        "kotStations": { "type": "array", "description": "Bounded list of KOT station labels." },
+        "featureKotPrinting": { "type": "boolean" },
+        "featureSplitPayments": { "type": "boolean" },
+        "featureStaffAccess": { "type": "boolean" },
+        "featureWhatsappBills": { "type": "boolean" },
+        "featureOfflineSync": { "type": "boolean" },
+        "hasCompletedOfflineSyncTest": { "type": "boolean" },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "businessName", "businessType", "plan", "status", "renewalDate",
+        "taxInclusive", "thermalWidthMm", "featureKotPrinting",
+        "featureSplitPayments", "featureStaffAccess", "featureWhatsappBills",
+        "featureOfflineSync", "hasCompletedOfflineSyncTest", "createdAt", "updatedAt"
+      ]
+    },
+    "Staff": {
+      "title": "Staff Member",
+      "description": "Tenant-scoped staff login account and granular RBAC flags.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "businessType": { "type": "string", "enum": ["RESTAURANT", "PHARMACY"] },
+        "businessName": { "type": "string" },
+        "name": { "type": "string" },
+        "emailOrPhone": { "type": "string" },
+        "pin": { "type": "string" },
+        "roleLabel": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createBill": { "type": "boolean" },
+        "sendKot": { "type": "boolean" },
+        "applyDiscount": { "type": "boolean" },
+        "voidBill": { "type": "boolean" },
+        "manageCatalog": { "type": "boolean" },
+        "viewReports": { "type": "boolean" },
+        "manageStaff": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "tenantId", "businessType", "businessName", "name", "emailOrPhone",
+        "pin", "roleLabel", "active", "createBill", "sendKot", "applyDiscount",
+        "voidBill", "manageCatalog", "viewReports", "manageStaff", "createdAt", "updatedAt"
+      ]
+    },
+    "CatalogItem": {
+      "title": "Catalog Item",
+      "description": "Tenant-scoped restaurant menu dish or pharmacy medicine.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["RESTAURANT", "PHARMACY"] },
+        "sku": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "price": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "stockUnits": { "type": "number" },
+        "available": { "type": "boolean" },
+        "veg": { "type": "boolean" },
+        "modifiers": { "type": "array" },
+        "kotStation": { "type": "string" },
+        "genericSalt": { "type": "string" },
+        "hsnCode": { "type": "string" },
+        "purchasePrice": { "type": "number" },
+        "manufacturer": { "type": "string" },
+        "batchNumber": { "type": "string" },
+        "expiryDate": { "type": "string" },
+        "tabletsPerStrip": { "type": "integer" },
+        "scheduleH": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "tenantId", "mode", "sku", "name", "category", "price", "gstPercent",
+        "stockUnits", "available", "veg", "modifiers", "tabletsPerStrip",
+        "scheduleH", "createdAt", "updatedAt"
+      ]
+    },
+    "DiningTable": {
+      "title": "Dining Table",
+      "description": "Tenant-scoped restaurant dine-in table state and active cart lines.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "label": { "type": "string" },
+        "seats": { "type": "integer" },
+        "status": { "type": "string", "enum": ["AVAILABLE", "OCCUPIED", "BILL_PRINTED"] },
+        "kotCount": { "type": "integer" },
+        "activeItems": { "type": "array", "description": "Native list of active cart line maps." },
+        "activeTotal": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "tenantId", "label", "seats", "status", "kotCount",
+        "activeItems", "activeTotal", "createdAt", "updatedAt"
+      ]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Tenant-scoped GST invoice with native line items and payment split arrays.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["RESTAURANT", "PHARMACY"] },
+        "timestampMs": { "type": "integer" },
+        "orderMeta": { "type": "string" },
+        "customerOrRef": { "type": "string" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "totalDiscount": { "type": "number" },
+        "cgstAmount": { "type": "number" },
+        "sgstAmount": { "type": "number" },
+        "roundOff": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "CARD", "UPI", "CREDIT", "SPLIT"] },
+        "paymentSplits": { "type": "array" },
+        "syncStatus": { "type": "string", "enum": ["PENDING", "SYNCED"] },
+        "printed": { "type": "boolean" },
+        "voided": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "invoiceNumber", "tenantId", "mode", "timestampMs", "orderMeta",
+        "customerOrRef", "items", "subtotal", "totalDiscount", "cgstAmount",
+        "sgstAmount", "roundOff", "grandTotal", "paymentMethod",
+        "paymentSplits", "syncStatus", "printed", "voided", "createdAt", "updatedAt"
+      ]
+    },
+    "Printer": {
+      "title": "Printer Configuration",
+      "description": "Tenant-scoped Bill and Kitchen KOT printer configuration.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["BILL", "KOT", "BOTH"] },
+        "connectionType": { "type": "string", "enum": ["NETWORK_TCP", "BLUETOOTH", "SYSTEM_PRINT"] },
+        "ipAddress": { "type": "string" },
+        "port": { "type": "integer" },
+        "bluetoothName": { "type": "string" },
+        "bluetoothMac": { "type": "string" },
+        "paperWidthMm": { "type": "integer" },
+        "autoPrint": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "tenantId", "name", "role", "connectionType", "port",
+        "paperWidthMm", "autoPrint", "enabled", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Signed-in Google operator profile and workspace metadata."
+    },
+    "/users/{userId}/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Multi-tenant client stores isolated per authenticated Google workspace."
+    },
+    "/users/{userId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/Staff" },
+      "description": "Staff accounts and permissions scoped by tenantId."
+    },
+    "/users/{userId}/catalog/{itemId}": {
+      "schema": { "$ref": "#/entities/CatalogItem" },
+      "description": "Restaurant dishes and pharmacy medicines scoped by tenantId."
+    },
+    "/users/{userId}/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/DiningTable" },
+      "description": "Dining table states and active order items scoped by tenantId."
+    },
+    "/users/{userId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Completed GST invoices and offline-synced bills scoped by tenantId."
+    },
+    "/users/{userId}/printers/{printerId}": {
+      "schema": { "$ref": "#/entities/Printer" },
+      "description": "Thermal Bill and KOT printer configs scoped by tenantId."
+    }
+  }
+}
