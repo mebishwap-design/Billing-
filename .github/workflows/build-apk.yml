@@ -32,10 +32,13 @@ jobs:
           if [ -n "$SDKMANAGER" ]; then
             set +o pipefail
             yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            yes | "$SDKMANAGER" --channel=3 --licenses >/dev/null 2>&1 || true
             set -o pipefail
             "$SDKMANAGER" "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" \
+              || "$SDKMANAGER" --channel=3 "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" \
               || "$SDKMANAGER" "platform-tools" "platforms;android-37" \
               || true
+            ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools" || true
           else
             echo "sdkmanager not found; relying on preinstalled SDK / Gradle auto-download"
           fi
@@ -76,7 +79,27 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace --console=plain
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --stacktrace \
+            --console=plain \
+            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.workers.max=2 \
+            2>&1 | tee gradle_build.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          set -e
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            {
+              echo "### Gradle Build Failure Log (Exit Code $EXIT_CODE)"
+              echo '```text'
+              tail -n 120 gradle_build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$EXIT_CODE"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
