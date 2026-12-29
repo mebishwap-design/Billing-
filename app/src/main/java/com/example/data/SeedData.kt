@@ -24,8 +24,8 @@ object SeedData {
 
     const val TENANT_SPICE_HUB = "tenant_spice_hub"
     const val TENANT_APOLLO_MEDS = "tenant_apollo_meds"
-    const val SUPER_ADMIN_USER_ID = "super_admin"
-    const val SUPER_ADMIN_PIN = "admin999"
+    const val SUPER_ADMIN_USER_ID = "dev_bishwap"
+    const val SUPER_ADMIN_PIN = "LposDev#2026"
 
     fun initialTenants(): List<TenantConfig> = listOf(
         TenantConfig(

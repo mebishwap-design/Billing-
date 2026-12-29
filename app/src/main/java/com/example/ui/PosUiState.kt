@@ -78,6 +78,7 @@ data class PosUiState(
     val isPrinting: Boolean = false,
     // Cloud sync metadata (Firebase Firestore + Google Sign-In)
     val operatorEmail: String = "",
+    val isCloudEnabled: Boolean = true,
     val isCloudConnected: Boolean = false,
     val isCloudBootstrapping: Boolean = false,
     val cloudSyncError: String? = null,

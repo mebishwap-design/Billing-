@@ -67,7 +67,8 @@ class PosViewModel(
     private val _uiState = MutableStateFlow(
         PosUiState(
             operatorEmail = operatorEmail,
-            isCloudBootstrapping = true
+            isCloudEnabled = cloudRepository != null,
+            isCloudBootstrapping = cloudRepository != null
         )
     )
     val uiState: StateFlow<PosUiState> = _uiState.asStateFlow()

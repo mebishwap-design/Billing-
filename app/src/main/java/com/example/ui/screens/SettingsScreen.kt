@@ -472,25 +472,25 @@ fun SettingsScreen(
             }
 
             // Cloud Workspace & Google Account
-            if (state.operatorEmail.isNotBlank()) {
-                PosSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SectionTitle(
-                            if (state.isCloudConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                            "Cloud Workspace Sync"
-                        )
-                        Text(
-                            text = if (state.isCloudConnected) {
-                                "Connected & syncing live across tablets as ${state.operatorEmail}"
-                            } else {
-                                state.cloudSyncError ?: "Signed in as ${state.operatorEmail} (reconnecting…)"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.isCloudConnected) Emerald else Slate500
-                        )
+            PosSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SectionTitle(
+                        if (state.isCloudEnabled && state.isCloudConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                        "Cloud Workspace Sync"
+                    )
+                    Text(
+                        text = when {
+                            !state.isCloudEnabled -> "Local Offline Mode — google-services.json was not bundled in this APK build."
+                            state.isCloudConnected -> "Connected & syncing live across tablets as ${state.operatorEmail}"
+                            else -> state.cloudSyncError ?: "Signed in as ${state.operatorEmail} (reconnecting…)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.isCloudEnabled && state.isCloudConnected) Emerald else Slate500
+                    )
+                    if (state.isCloudEnabled && state.operatorEmail.isNotBlank()) {
                         OutlinedButton(
                             onClick = onGoogleSignOut,
                             shape = RoundedCornerShape(10.dp),

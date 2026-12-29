@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
                 LedgerPosTheme(mode = IndustryMode.RESTAURANT) {
                     AuthenticatedLedgerPos(
                         currentUserId = "local_device",
-                        operatorEmail = "offline@local.pos",
+                        operatorEmail = "",
                         operatorName = "Local POS",
                         useCloud = false
                     )
@@ -257,10 +257,9 @@ private fun AuthenticatedLedgerPos(
             }
             activeUser == null -> {
                 LoginScreen(
-                    staffMembers = state.staffMembers,
-                    tenants = state.tenants,
                     loginError = state.loginError,
                     operatorEmail = state.operatorEmail,
+                    isCloudEnabled = state.isCloudEnabled,
                     isCloudConnected = state.isCloudConnected,
                     cloudSyncError = state.cloudSyncError,
                     onGoogleSignOut = onGoogleSignOut,
