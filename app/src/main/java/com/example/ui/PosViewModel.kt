@@ -58,7 +58,7 @@ import java.util.UUID
 
 class PosViewModel(
     private val repository: PosRepository,
-    private val cloudRepository: CloudSyncRepository,
+    private val cloudRepository: CloudSyncRepository?,
     private val currentUserId: String,
     private val operatorEmail: String,
     private val operatorName: String
@@ -208,7 +208,18 @@ class PosViewModel(
     }
 
     private suspend fun bootstrapCloudAndAttachListeners() {
-        val seedResult = cloudRepository.ensureWorkspaceSeeded(
+        val cloud = cloudRepository
+        if (cloud == null) {
+            _uiState.update {
+                it.copy(
+                    isCloudBootstrapping = false,
+                    isCloudConnected = false,
+                    cloudSyncError = null
+                )
+            }
+            return
+        }
+        val seedResult = cloud.ensureWorkspaceSeeded(
             displayName = operatorName,
             email = operatorEmail,
             tenants = SeedData.initialTenants(),
@@ -237,22 +248,22 @@ class PosViewModel(
         }
 
         // Attach real-time Firestore snapshot listeners regardless so recovery is automatic
-        observeCloudStream(cloudRepository.observeTenants(), "tenants") { list ->
+        observeCloudStream(cloud.observeTenants(), "tenants") { list ->
             if (list.isNotEmpty()) repository.replaceTenantsFromCloud(list)
         }
-        observeCloudStream(cloudRepository.observeStaff(), "staff") { list ->
+        observeCloudStream(cloud.observeStaff(), "staff") { list ->
             if (list.isNotEmpty()) repository.replaceStaffFromCloud(list)
         }
-        observeCloudStream(cloudRepository.observeCatalog(), "catalog") { list ->
+        observeCloudStream(cloud.observeCatalog(), "catalog") { list ->
             if (list.isNotEmpty()) repository.replaceCatalogFromCloud(list)
         }
-        observeCloudStream(cloudRepository.observeTables(), "tables") { list ->
+        observeCloudStream(cloud.observeTables(), "tables") { list ->
             if (list.isNotEmpty()) repository.replaceTablesFromCloud(list)
         }
-        observeCloudStream(cloudRepository.observeInvoices(), "invoices") { list ->
+        observeCloudStream(cloud.observeInvoices(), "invoices") { list ->
             repository.mergeInvoicesFromCloud(list)
         }
-        observeCloudStream(cloudRepository.observePrinters(), "printers") { list ->
+        observeCloudStream(cloud.observePrinters(), "printers") { list ->
             if (list.isNotEmpty()) repository.replacePrintersFromCloud(list)
         }
     }
@@ -411,6 +422,11 @@ class PosViewModel(
     }
 
     private fun triggerAutoSync(count: Int) {
+        val cloud = cloudRepository
+        if (cloud == null) {
+            showToast("Local-only mode active (cloud sync disabled in this build)")
+            return
+        }
         val tenantId = _uiState.value.activeTenantId.takeIf { it.isNotBlank() }
         viewModelScope.launch {
             _uiState.update {
@@ -423,7 +439,7 @@ class PosViewModel(
             val pending = repository.getPendingInvoices(tenantId)
             var syncedCount = 0
             pending.forEach { inv ->
-                val result = cloudRepository.upsertInvoice(inv.copy(syncStatus = SyncStatus.SYNCED))
+                val result = cloud.upsertInvoice(inv.copy(syncStatus = SyncStatus.SYNCED))
                 if (result.isSuccess) {
                     syncedCount += 1
                 } else {
@@ -437,7 +453,7 @@ class PosViewModel(
             }
             if (updated > 0 && tenantId != null) {
                 repository.markTenantOfflineSyncTestDone(tenantId)
-                reportCloudWriteResult(cloudRepository.markTenantOfflineSyncTestDone(tenantId))
+                reportCloudWriteResult(cloud.markTenantOfflineSyncTestDone(tenantId))
             }
             _uiState.update {
                 it.copy(
@@ -633,7 +649,7 @@ class PosViewModel(
             )
             viewModelScope.launch {
                 repository.saveTable(updated)
-                if (state.isOnline) reportCloudWriteResult(cloudRepository.upsertTable(updated))
+                if (state.isOnline) cloudRepository?.let { reportCloudWriteResult(it.upsertTable(updated)) }
             }
         } else {
             nonTableKotSeq += 1
@@ -861,7 +877,7 @@ class PosViewModel(
         viewModelScope.launch {
             repository.saveInvoice(invoice)
             if (state.isOnline) {
-                reportCloudWriteResult(cloudRepository.upsertInvoice(invoice))
+                cloudRepository?.let { reportCloudWriteResult(it.upsertInvoice(invoice)) }
             }
             for (line in cartSnapshot) {
                 val deduction = if (line.item.mode == IndustryMode.PHARMACY && line.selectedUnit == UnitType.STRIP) {
@@ -872,7 +888,7 @@ class PosViewModel(
                 val nextStock = (line.item.stockUnits - deduction).coerceAtLeast(0.0)
                 repository.updateItemStock(line.item.id, nextStock)
                 if (state.isOnline) {
-                    reportCloudWriteResult(cloudRepository.updateItemStock(line.item.id, nextStock))
+                    cloudRepository?.let { reportCloudWriteResult(it.updateItemStock(line.item.id, nextStock)) }
                 }
             }
             if (state.tenantType == IndustryMode.RESTAURANT && state.orderType == OrderType.DINE_IN) {
@@ -884,7 +900,7 @@ class PosViewModel(
                     )
                     repository.saveTable(updatedTbl)
                     if (state.isOnline) {
-                        reportCloudWriteResult(cloudRepository.upsertTable(updatedTbl))
+                        cloudRepository?.let { reportCloudWriteResult(it.upsertTable(updatedTbl)) }
                     }
                 }
             }
@@ -943,7 +959,7 @@ class PosViewModel(
                     activeTotal = 0.0
                 )
                 repository.saveTable(clearedTbl)
-                if (state.isOnline) reportCloudWriteResult(cloudRepository.upsertTable(clearedTbl))
+                if (state.isOnline) cloudRepository?.let { reportCloudWriteResult(it.upsertTable(clearedTbl)) }
             }
         }
         _uiState.update {
@@ -967,7 +983,7 @@ class PosViewModel(
         )
         viewModelScope.launch {
             repository.saveTable(updated)
-            if (_uiState.value.isOnline) reportCloudWriteResult(cloudRepository.upsertTable(updated))
+            if (_uiState.value.isOnline) cloudRepository?.let { reportCloudWriteResult(it.upsertTable(updated)) }
         }
         showToast("${tbl.label} cleared and marked available")
     }
@@ -985,7 +1001,7 @@ class PosViewModel(
         viewModelScope.launch {
             repository.markInvoicePrinted(invoiceNumber)
             if (_uiState.value.isOnline) {
-                reportCloudWriteResult(cloudRepository.updateInvoiceStatus(invoiceNumber, printed = true))
+                cloudRepository?.let { reportCloudWriteResult(it.updateInvoiceStatus(invoiceNumber, printed = true)) }
             }
         }
         _uiState.update { state ->
@@ -1008,7 +1024,7 @@ class PosViewModel(
         viewModelScope.launch {
             repository.voidInvoice(invoiceNumber, cleanReason, staff, now)
             if (_uiState.value.isOnline) {
-                reportCloudWriteResult(cloudRepository.updateInvoiceStatus(invoiceNumber, voided = true))
+                cloudRepository?.let { reportCloudWriteResult(it.updateInvoiceStatus(invoiceNumber, voided = true)) }
             }
         }
         showToast("Invoice $invoiceNumber marked as VOID")
@@ -1075,7 +1091,7 @@ class PosViewModel(
         viewModelScope.launch {
             repository.deleteInvoice(invoiceNumber)
             if (_uiState.value.isOnline) {
-                reportCloudWriteResult(cloudRepository.deleteInvoice(invoiceNumber))
+                cloudRepository?.let { reportCloudWriteResult(it.deleteInvoice(invoiceNumber)) }
             }
         }
         showToast("Deleted invoice $invoiceNumber")
@@ -1091,7 +1107,7 @@ class PosViewModel(
         viewModelScope.launch {
             repository.updateItemStock(item.id, next)
             if (_uiState.value.isOnline) {
-                reportCloudWriteResult(cloudRepository.updateItemStock(item.id, next))
+                cloudRepository?.let { reportCloudWriteResult(it.updateItemStock(item.id, next)) }
             }
         }
         showToast("Stock updated for ${item.name}")
@@ -1106,7 +1122,7 @@ class PosViewModel(
         viewModelScope.launch {
             repository.updateItemAvailability(item.id, next)
             if (_uiState.value.isOnline) {
-                reportCloudWriteResult(cloudRepository.updateItemAvailability(item.id, next))
+                cloudRepository?.let { reportCloudWriteResult(it.updateItemAvailability(item.id, next)) }
             }
         }
         showToast("${item.name} marked ${if (next) "In Stock" else "Out of Stock"}")
@@ -1122,7 +1138,9 @@ class PosViewModel(
         viewModelScope.launch {
             repository.saveCatalogItems(csvItems)
             if (state.isOnline) {
-                csvItems.forEach { reportCloudWriteResult(cloudRepository.upsertCatalogItem(it)) }
+                cloudRepository?.let { cloud ->
+                    csvItems.forEach { reportCloudWriteResult(cloud.upsertCatalogItem(it)) }
+                }
             }
         }
         showToast("Imported ${csvItems.size} medicines from CSV")
@@ -1156,7 +1174,7 @@ class PosViewModel(
         viewModelScope.launch {
             repository.saveCatalogItem(scoped)
             if (state.isOnline) {
-                reportCloudWriteResult(cloudRepository.upsertCatalogItem(scoped))
+                cloudRepository?.let { reportCloudWriteResult(it.upsertCatalogItem(scoped)) }
             }
         }
         _uiState.update {
@@ -1174,7 +1192,7 @@ class PosViewModel(
         viewModelScope.launch {
             repository.deleteCatalogItem(itemId)
             if (_uiState.value.isOnline) {
-                reportCloudWriteResult(cloudRepository.deleteCatalogItem(itemId))
+                cloudRepository?.let { reportCloudWriteResult(it.deleteCatalogItem(itemId)) }
             }
         }
         _uiState.update { state ->
@@ -1212,7 +1230,7 @@ class PosViewModel(
         val scoped = member.copy(tenantId = state.activeTenantId, businessName = state.tenantBusinessName)
         viewModelScope.launch {
             repository.saveStaff(scoped)
-            if (state.isOnline) reportCloudWriteResult(cloudRepository.upsertStaff(scoped))
+            if (state.isOnline) cloudRepository?.let { reportCloudWriteResult(it.upsertStaff(scoped)) }
         }
         _uiState.update {
             it.copy(
@@ -1233,7 +1251,7 @@ class PosViewModel(
         val name = state.staffMembers.find { it.id == staffId }?.name ?: "staff member"
         viewModelScope.launch {
             repository.deleteStaff(staffId)
-            if (state.isOnline) reportCloudWriteResult(cloudRepository.deleteStaff(staffId))
+            if (state.isOnline) cloudRepository?.let { reportCloudWriteResult(it.deleteStaff(staffId)) }
         }
         _uiState.update { it.copy(showStaffEditor = false, editingStaff = null, toastMessage = "Removed $name") }
     }
@@ -1257,7 +1275,7 @@ class PosViewModel(
         val scoped = printer.copy(tenantId = state.activeTenantId)
         viewModelScope.launch {
             repository.savePrinter(scoped)
-            if (state.isOnline) reportCloudWriteResult(cloudRepository.upsertPrinter(scoped))
+            if (state.isOnline) cloudRepository?.let { reportCloudWriteResult(it.upsertPrinter(scoped)) }
         }
         _uiState.update {
             it.copy(
@@ -1272,7 +1290,7 @@ class PosViewModel(
         val name = _uiState.value.printers.find { it.id == printerId }?.name ?: "printer"
         viewModelScope.launch {
             repository.deletePrinter(printerId)
-            if (_uiState.value.isOnline) reportCloudWriteResult(cloudRepository.deletePrinter(printerId))
+            if (_uiState.value.isOnline) cloudRepository?.let { reportCloudWriteResult(it.deletePrinter(printerId)) }
         }
         _uiState.update {
             it.copy(
@@ -1329,7 +1347,7 @@ class PosViewModel(
                 is EscPosPrinter.PrintResult.Success -> {
                     repository.markInvoicePrinted(invoice.invoiceNumber)
                     if (_uiState.value.isOnline) {
-                        reportCloudWriteResult(cloudRepository.updateInvoiceStatus(invoice.invoiceNumber, printed = true))
+                        cloudRepository?.let { reportCloudWriteResult(it.updateInvoiceStatus(invoice.invoiceNumber, printed = true)) }
                     }
                     _uiState.update { cur ->
                         cur.copy(
@@ -1358,15 +1376,15 @@ class PosViewModel(
         val next = if (tenant.status == TenantStatus.SUSPENDED) TenantStatus.ACTIVE else TenantStatus.SUSPENDED
         viewModelScope.launch {
             repository.updateTenantStatus(tenant.id, next)
-            reportCloudWriteResult(cloudRepository.updateTenantStatus(tenant.id, next))
+            cloudRepository?.let { reportCloudWriteResult(it.updateTenantStatus(tenant.id, next)) }
         }
-        showToast("${tenant.businessName} marked ${next.label} (synced to cloud)")
+        showToast("${tenant.businessName} marked ${next.label}")
     }
 
     fun updateTenantConfig(updated: TenantConfig) {
         viewModelScope.launch {
             repository.saveTenant(updated)
-            reportCloudWriteResult(cloudRepository.upsertTenant(updated))
+            cloudRepository?.let { reportCloudWriteResult(it.upsertTenant(updated)) }
         }
     }
 
@@ -1527,15 +1545,17 @@ class PosViewModel(
                 staff = staffAccounts,
                 printers = defaultPrinters
             )
-            reportCloudWriteResult(
-                cloudRepository.onboardRestaurantTenant(
-                    tenant = tenant,
-                    tables = diningTables,
-                    items = catalogItems,
-                    staff = staffAccounts,
-                    printers = defaultPrinters
+            cloudRepository?.let { cloud ->
+                reportCloudWriteResult(
+                    cloud.onboardRestaurantTenant(
+                        tenant = tenant,
+                        tables = diningTables,
+                        items = catalogItems,
+                        staff = staffAccounts,
+                        printers = defaultPrinters
+                    )
                 )
-            )
+            }
         }
 
         _uiState.update {
@@ -1679,15 +1699,17 @@ class PosViewModel(
                 staff = staffAccounts,
                 printers = defaultPrinters
             )
-            reportCloudWriteResult(
-                cloudRepository.onboardRestaurantTenant(
-                    tenant = tenant,
-                    tables = emptyList(),
-                    items = catalogItems,
-                    staff = staffAccounts,
-                    printers = defaultPrinters
+            cloudRepository?.let { cloud ->
+                reportCloudWriteResult(
+                    cloud.onboardRestaurantTenant(
+                        tenant = tenant,
+                        tables = emptyList(),
+                        items = catalogItems,
+                        staff = staffAccounts,
+                        printers = defaultPrinters
+                    )
                 )
-            )
+            }
         }
 
         _uiState.update {
@@ -1732,13 +1754,15 @@ class PosViewModel(
                 items = scopedItems,
                 replaceExisting = replaceExisting
             )
-            reportCloudWriteResult(
-                cloudRepository.bulkImportCatalog(
-                    tenantId = tenant.id,
-                    items = scopedItems,
-                    replaceExisting = replaceExisting
+            cloudRepository?.let { cloud ->
+                reportCloudWriteResult(
+                    cloud.bulkImportCatalog(
+                        tenantId = tenant.id,
+                        items = scopedItems,
+                        replaceExisting = replaceExisting
+                    )
                 )
-            )
+            }
         }
         _uiState.update {
             it.copy(
@@ -1772,7 +1796,7 @@ class PosViewModel(
             )
             viewModelScope.launch {
                 repository.saveTenant(updatedTenant)
-                if (state.isOnline) reportCloudWriteResult(cloudRepository.upsertTenant(updatedTenant))
+                if (state.isOnline) cloudRepository?.let { reportCloudWriteResult(it.upsertTenant(updatedTenant)) }
             }
         }
         val base = lastSettingsEntity ?: SeedData.initialSettings()
@@ -1800,18 +1824,20 @@ class PosViewModel(
     fun resetDemoData() {
         viewModelScope.launch {
             repository.resetDemoData()
-            reportCloudWriteResult(
-                cloudRepository.resetCloudWorkspace(
-                    displayName = operatorName,
-                    email = operatorEmail,
-                    tenants = SeedData.initialTenants(),
-                    staff = SeedData.initialStaff(),
-                    catalog = SeedData.initialCatalog(),
-                    tables = SeedData.initialTables(),
-                    invoices = repository.seedInitialInvoicesAsRecords(),
-                    printers = SeedData.initialPrinters()
+            cloudRepository?.let { cloud ->
+                reportCloudWriteResult(
+                    cloud.resetCloudWorkspace(
+                        displayName = operatorName,
+                        email = operatorEmail,
+                        tenants = SeedData.initialTenants(),
+                        staff = SeedData.initialStaff(),
+                        catalog = SeedData.initialCatalog(),
+                        tables = SeedData.initialTables(),
+                        invoices = repository.seedInitialInvoicesAsRecords(),
+                        printers = SeedData.initialPrinters()
+                    )
                 )
-            )
+            }
         }
         _uiState.update {
             it.copy(

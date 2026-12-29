@@ -102,6 +102,7 @@ import com.example.ui.theme.Slate100
 import com.example.ui.theme.Slate200
 import com.example.ui.theme.Slate500
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -124,24 +125,37 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            val auth = remember { Firebase.auth }
-            val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-            val user = currentUser
-
-            if (user == null) {
+            val hasFirebase = remember { FirebaseApp.getApps(this@MainActivity).isNotEmpty() }
+            if (!hasFirebase) {
                 LedgerPosTheme(mode = IndustryMode.RESTAURANT) {
-                    GoogleAuthScreen(
-                        onAuthSuccess = { /* AuthStateListener automatically switches root composition */ }
+                    AuthenticatedLedgerPos(
+                        currentUserId = "local_device",
+                        operatorEmail = "offline@local.pos",
+                        operatorName = "Local POS",
+                        useCloud = false
                     )
                 }
             } else {
-                // Key composition and ViewModel by uid so signing out/switching accounts resets cleanly
-                key(user.uid) {
-                    AuthenticatedLedgerPos(
-                        currentUserId = user.uid,
-                        operatorEmail = user.email.orEmpty(),
-                        operatorName = user.displayName.orEmpty().ifBlank { "Operator" }
-                    )
+                val auth = remember { Firebase.auth }
+                val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+                val user = currentUser
+
+                if (user == null) {
+                    LedgerPosTheme(mode = IndustryMode.RESTAURANT) {
+                        GoogleAuthScreen(
+                            onAuthSuccess = { /* AuthStateListener automatically switches root composition */ }
+                        )
+                    }
+                } else {
+                    // Key composition and ViewModel by uid so signing out/switching accounts resets cleanly
+                    key(user.uid) {
+                        AuthenticatedLedgerPos(
+                            currentUserId = user.uid,
+                            operatorEmail = user.email.orEmpty(),
+                            operatorName = user.displayName.orEmpty().ifBlank { "Operator" },
+                            useCloud = true
+                        )
+                    }
                 }
             }
         }
@@ -152,7 +166,8 @@ class MainActivity : ComponentActivity() {
 private fun AuthenticatedLedgerPos(
     currentUserId: String,
     operatorEmail: String,
-    operatorName: String
+    operatorName: String,
+    useCloud: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -165,11 +180,14 @@ private fun AuthenticatedLedgerPos(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val firestore = FirebaseFirestore.getInstance(databaseId)
                 val localDb = PosDatabase.getInstance(app)
                 val localRepo = PosRepository(localDb.posDao())
-                val cloudRepo = CloudSyncRepository(firestore, currentUserId)
+                val cloudRepo = if (useCloud) {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    CloudSyncRepository(FirebaseFirestore.getInstance(databaseId), currentUserId)
+                } else {
+                    null
+                }
                 PosViewModel(
                     repository = localRepo,
                     cloudRepository = cloudRepo,
@@ -184,7 +202,9 @@ private fun AuthenticatedLedgerPos(
 
     val onGoogleSignOut: () -> Unit = {
         viewModel.logout()
-        signOutFromGoogle(credentialManager, scope)
+        if (useCloud) {
+            signOutFromGoogle(credentialManager, scope)
+        }
     }
 
     LedgerPosTheme(mode = state.tenantType) {
